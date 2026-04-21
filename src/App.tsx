@@ -37,6 +37,15 @@ export default function App() {
   const [scale, setScale] = useState(1);
   const [isGeneratingBatch, setIsGeneratingBatch] = useState(false);
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
+  const [userApiKey, setUserApiKey] = useState<string>(() => localStorage.getItem('dima_up_api_key') || '');
+  const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  useEffect(() => {
+    if (notification) {
+      const timer = setTimeout(() => setNotification(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [notification]);
 
   // Handle responsive scaling of the canvas preview
   useEffect(() => {
@@ -62,6 +71,10 @@ export default function App() {
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
   }, [config.width, config.height]);
+
+  useEffect(() => {
+    localStorage.setItem('dima_up_api_key', userApiKey);
+  }, [userApiKey]);
 
   const handleExport = () => {
     exportPin('pin-canvas', `pin-${Date.now()}.jpg`);
@@ -127,28 +140,43 @@ export default function App() {
     // Prefer top image, fallback to bottom image
     const imageUrl = config.topImage || config.bottomImage;
     if (imageUrl) {
-      const extractedPalette = await extractPalette(imageUrl);
-      const bestColor = extractedPalette[0] || '#ffffff';
-      const isDark = isDarkHex(bestColor);
-      
-      const titleCol = isDark ? '#ffffff' : '#111111';
-      
-      setConfig((prev) => ({
-        ...prev,
-        dominantColor: bestColor,
-        isDarkColor: isDark,
-        borderColor: extractedPalette[1] || extractedPalette[0] || '#ffffff', 
-        titleColor: titleCol,
-        subHeadlineColor: isDark ? '#e5e5e5' : '#333333',
-      }));
-      setPalette(extractedPalette);
+      try {
+        const extractedPalette = await extractPalette(imageUrl);
+        const bestColor = extractedPalette[0] || '#ffffff';
+        const isDark = isDarkHex(bestColor);
+        
+        const titleCol = isDark ? '#ffffff' : '#111111';
+        
+        setConfig((prev) => ({
+          ...prev,
+          dominantColor: bestColor,
+          isDarkColor: isDark,
+          borderColor: extractedPalette[1] || extractedPalette[0] || '#ffffff', 
+          titleColor: titleCol,
+          subHeadlineColor: isDark ? '#e5e5e5' : '#333333',
+        }));
+        setPalette(extractedPalette);
+        setNotification({ message: 'Colors Extracted!', type: 'success' });
+      } catch (err) {
+        console.error("Extraction error", err);
+        setNotification({ message: 'Failed to extract colors.', type: 'error' });
+      }
+    } else {
+      setNotification({ message: 'Please upload an image first!', type: 'error' });
     }
   };
 
   const handleGenerateAITitle = async () => {
     setIsGeneratingAI(true);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      const apiKey = (userApiKey || process.env.GEMINI_API_KEY || '').trim();
+      if (!apiKey) {
+        setNotification({ message: 'Missing API Key. Please provide one in AI Settings.', type: 'error' });
+        setIsGeneratingAI(false);
+        return;
+      }
+      
+      const ai = new GoogleGenAI({ apiKey });
       const prompt = `You are a Master Pinterest SEO Expert and a world-class copywriter. Your goal is to maximize click-through rates (CTR).
 Take this input: "${config.hookTitle}".
 Generate highly viral, mouth-watering, and irresistible Pinterest pin text.
@@ -158,14 +186,27 @@ Generate highly viral, mouth-watering, and irresistible Pinterest pin text.
 Return ONLY a valid JSON object with the keys "hookTitle" and "subHeadline". Do not include markdown formatting like \`\`\`json.`;
       
       const response = await ai.models.generateContent({
-        model: 'gemini-2.0-flash',
+        model: 'gemini-3-flash-preview',
         contents: prompt,
       });
       
-      if (response.text) {
+      const responseText = response.text;
+      
+      if (responseText) {
         try {
-          const cleanJson = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
-          const data = JSON.parse(cleanJson);
+          const cleanJson = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
+          let data;
+          try {
+            data = JSON.parse(cleanJson);
+          } catch (jsonErr) {
+            // Attempt to extract JSON if there's surrounding text
+            const jsonMatch = cleanJson.match(/\{.*\}/s);
+            if (jsonMatch) {
+              data = JSON.parse(jsonMatch[0]);
+            } else {
+              throw jsonErr;
+            }
+          }
           
           setConfig(prev => ({ 
             ...prev, 
@@ -173,16 +214,24 @@ Return ONLY a valid JSON object with the keys "hookTitle" and "subHeadline". Do 
             subHeadline: data.subHeadline || prev.subHeadline
           }));
           
+          setNotification({ message: 'AI Title Generated Successfully!', type: 'success' });
+          
           // Also randomize the layout so it feels like a completely new pin
           await handleRandomize();
         } catch (e) {
           console.error("Failed to parse AI JSON response", e);
-          // Fallback if JSON parsing fails
-          setConfig(prev => ({ ...prev, hookTitle: response.text.trim() }));
+          // Fallback if JSON parsing fails - just use the raw text as title
+          const fallbackTitle = responseText.split('\n')[0].trim().substring(0, 50);
+          setConfig(prev => ({ ...prev, hookTitle: fallbackTitle }));
+          setNotification({ message: 'AI Generated text but format was slightly off.', type: 'success' });
         }
+      } else {
+        throw new Error('AI returned an empty response. Check your API key or limit.');
       }
-    } catch (error) {
-      console.error("Error generating AI title", error);
+    } catch (error: any) {
+      console.error("Error generating AI title:", error);
+      const errorMsg = error?.message || 'Failed to generate AI title.';
+      setNotification({ message: errorMsg.includes('401') ? 'Invalid API Key' : errorMsg, type: 'error' });
     } finally {
       setIsGeneratingAI(false);
     }
@@ -254,6 +303,9 @@ Return ONLY a valid JSON object with the keys "hookTitle" and "subHeadline". Do 
         onGenerateAITitle={handleGenerateAITitle}
         isGeneratingAI={isGeneratingAI}
         palette={palette}
+        userApiKey={userApiKey}
+        setUserApiKey={setUserApiKey}
+        notification={notification}
       />
     </div>
   );

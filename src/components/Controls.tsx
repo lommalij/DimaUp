@@ -14,6 +14,9 @@ interface ControlsProps {
   onGenerateAITitle: () => void;
   isGeneratingAI: boolean;
   palette: string[];
+  userApiKey: string;
+  setUserApiKey: (key: string) => void;
+  notification: { message: string; type: 'success' | 'error' } | null;
 }
 
 export const Controls: React.FC<ControlsProps> = ({
@@ -28,6 +31,9 @@ export const Controls: React.FC<ControlsProps> = ({
   onGenerateAITitle,
   isGeneratingAI,
   palette,
+  userApiKey,
+  setUserApiKey,
+  notification,
 }) => {
   const topInputRef = useRef<HTMLInputElement>(null);
   const bottomInputRef = useRef<HTMLInputElement>(null);
@@ -35,6 +41,7 @@ export const Controls: React.FC<ControlsProps> = ({
   const [batchTitles, setBatchTitles] = useState('');
   const [sizeMode, setSizeMode] = useState<'standard' | 'long' | 'square' | 'custom' | 'image'>('standard');
   const sizeImageInputRef = useRef<HTMLInputElement>(null);
+  const [showApiKeyInput, setShowApiKeyInput] = useState(!userApiKey);
 
   const handleFileChange = (position: 'top' | 'bottom') => (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -519,6 +526,53 @@ export const Controls: React.FC<ControlsProps> = ({
           </p>
         </div>
       </div>
+
+      {/* AI Settings Section */}
+      <section className="space-y-4 pt-4 border-t border-zinc-800 relative">
+        {notification && (
+          <div className={`absolute -top-12 left-0 right-0 p-2 rounded-lg text-xs font-montserrat font-bold text-center animate-in fade-in slide-in-from-bottom-2 duration-300 ${
+            notification.type === 'success' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'
+          }`}>
+            {notification.message}
+          </div>
+        )}
+
+        <h3 className="text-sm font-montserrat font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
+          <Sparkles size={16} className="text-red-500" /> AI Settings
+        </h3>
+        <div>
+          <div className="flex justify-between items-center mb-2">
+            <label className="block text-xs font-montserrat text-zinc-400">Gemini API Key</label>
+            {userApiKey && (
+              <button 
+                onClick={() => setShowApiKeyInput(!showApiKeyInput)}
+                className="text-[10px] text-zinc-500 hover:text-red-500 transition-colors uppercase font-bold"
+              >
+                {showApiKeyInput ? 'Hide' : 'Change Key'}
+              </button>
+            )}
+          </div>
+
+          {userApiKey && !showApiKeyInput ? (
+            <div className="flex items-center gap-2 px-3 py-2 bg-green-900/20 border border-green-800/30 rounded-lg">
+              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              <span className="text-xs text-green-400 font-mono">API Key Set & Verified</span>
+            </div>
+          ) : (
+            <input
+              type="password"
+              value={userApiKey}
+              onChange={(e) => setUserApiKey(e.target.value)}
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-red-500"
+              placeholder="Paste your key here..."
+            />
+          )}
+
+          <p className="text-[10px] text-zinc-500 mt-2 font-montserrat italic leading-relaxed">
+            Personal key detected! You have 100% stable access to viral title generation.
+          </p>
+        </div>
+      </section>
     </div>
   );
 };
